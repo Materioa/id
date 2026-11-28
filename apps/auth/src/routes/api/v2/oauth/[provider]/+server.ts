@@ -27,7 +27,6 @@ export async function GET({ params, url }: RequestEvent) {
     googleAuthUrl.searchParams.set('response_type', 'code');
     googleAuthUrl.searchParams.set('scope', 'openid email profile');
     googleAuthUrl.searchParams.set('state', state);
-    googleAuthUrl.searchParams.set('hd', 'paruluniversity.ac.in');
     googleAuthUrl.searchParams.set('prompt', 'select_account');
 
     throw redirect(302, googleAuthUrl.toString());

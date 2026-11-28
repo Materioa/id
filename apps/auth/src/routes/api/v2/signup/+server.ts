@@ -16,6 +16,7 @@ import {
   validateUsername,
   sanitizeField
 } from '$lib/sanitizer';
+import { checkUsernameWithJev } from '$lib/server/jev';
 
 export async function POST({ request, getClientAddress }: RequestEvent) {
   try {
@@ -52,6 +53,13 @@ export async function POST({ request, getClientAddress }: RequestEvent) {
       return json({ error: userCheck.error || 'Invalid username' }, { status: 400 });
     }
 
+    const jevCheck = await checkUsernameWithJev(cleanUsername);
+    if (!jevCheck.allowed) {
+      return json({
+        error: jevCheck.reason || 'This username looks like an administrator or official Materio account. Please choose a different username.'
+      }, { status: 400 });
+    }
+
     const cleanBranch = sanitizeField(branch);
     const cleanSpecialization = sanitizeField(specialization);
     const cleanPassoutYear = passoutYear ? parseInt(sanitizeField(String(passoutYear))) : null;
@@ -59,8 +67,8 @@ export async function POST({ request, getClientAddress }: RequestEvent) {
 
     const normalizedEmail = sanitizeField(email).toLowerCase();
 
-    if (!normalizedEmail.endsWith('@paruluniversity.ac.in') && !normalizedEmail.endsWith('@getmaterio.app')) {
-      return json({ error: 'Only Parul University emails are allowed (@paruluniversity.ac.in)' }, { status: 400 });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return json({ error: 'Please enter a valid email address' }, { status: 400 });
     }
 
     // STEP 1: Verify OTP

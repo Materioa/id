@@ -136,6 +136,23 @@ export function getInterviewerTemplates() {
 export function getParentFormTemplates() {
   return [
     {
+      id: 'materio-id-login',
+      kind: 'popup',
+      type: 'login-injector',
+      title: 'Materio ID Sign-In Card',
+      description: 'Injects the Materio ID login card over Project Exodus for guest visitors (baseline: not logged in & visits > 3).',
+      icon: 'fa-solid fa-user-circle',
+      context: 'auth',
+      published: true,
+      requiresAuth: false,
+      fields: [{ name: 'auth_action', label: 'Sign-in action', type: 'text', required: false }],
+      steps: [],
+      confirmations: [],
+      submitButton: { text: 'Sign In', icon: '' },
+      triggers: { examTypes: [], autoShow: true },
+      updatedAt: ts()
+    },
+    {
       id: 'contribution',
       kind: 'popup',
       title: 'Community Contributions',
@@ -289,12 +306,22 @@ export function getFormActivityDefaults() {
   return {
     enabled: true,
     activities: [
+      { id: 'materio-id-login-injector', enabled: true, formId: 'materio-id-login', trigger: { type: 'pageLoad', delay: 2500, conditions: { minVisits: 4, minDaysSinceFirstVisit: 0, pages: [], excludePages: [], userType: 'anonymous' } }, frequency: 'daily', customFrequencyHours: null, showOn: 'all', startDate: null, endDate: null, priority: 0, lastUpdated: '2026-01-01T00:00:00Z' },
       { id: 'satisfaction-survey', enabled: false, formId: 'satisfaction', trigger: { type: 'pageLoad', delay: 3000, conditions: { minVisits: 3, minDaysSinceFirstVisit: 0, pages: ['home'], excludePages: [], userType: 'any' } }, frequency: 'every-30days', customFrequencyHours: null, showOn: 'all', startDate: null, endDate: null, priority: 1, lastUpdated: '2026-01-01T00:00:00Z' },
       { id: 'contribution-reminder', enabled: false, formId: 'contribution', trigger: { type: 'pageLoad', delay: 0, conditions: { minVisits: 1, minDaysSinceFirstVisit: 0, pages: ['home'], excludePages: [], userType: 'any' } }, frequency: 'daily', customFrequencyHours: null, showOn: 'all', startDate: null, endDate: null, priority: 2, lastUpdated: '2026-01-01T00:00:00Z' },
       { id: 'feedback-request', enabled: false, formId: 'feedback', trigger: { type: 'pageLoad', delay: 30000, conditions: { minVisits: 10, minDaysSinceFirstVisit: 7, pages: [], excludePages: ['account'], userType: 'authenticated' } }, frequency: 'every-30days', customFrequencyHours: null, showOn: 'all', startDate: null, endDate: null, priority: 3, lastUpdated: '2026-01-01T00:00:00Z' },
       { id: 'beta-review-invite', enabled: false, formId: 'beta-review', trigger: { type: 'pageLoad', delay: 3000, conditions: { minVisits: 1, minDaysSinceFirstVisit: 0, pages: ['home'], excludePages: [], userType: 'any' } }, frequency: 'once', customFrequencyHours: null, showOn: 'all', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-31T23:59:59Z', priority: 4, lastUpdated: '2026-01-01T00:00:00Z' }
     ],
     settings: { maxFormsPerSession: 1, minTimeBetweenForms: 300000, respectDoNotDisturb: true, doNotDisturbKey: 'materio_dnd_forms' },
+    emailUpdateNudge: {
+      enabled: true,
+      title: 'Terms Updated',
+      message: 'Our terms just changed and you need to update your materio id email',
+      inputPlaceholder: 'Enter your personal email',
+      confirmButtonText: 'Confirm',
+      laterButtonText: 'Later',
+      remindLaterDays: 3
+    },
     updatedAt: ts()
   };
 }

@@ -28,6 +28,16 @@
       } catch {}
     }
 
+    // If opened inside an OAuth popup from the embedded login card injector,
+    // hand the credentials back via postMessage and close the popup.
+    if (window.opener && !window.opener.closed && (window.name === 'materio_oauth' || $page.url.searchParams.get('popup') === '1')) {
+      try {
+        window.opener.postMessage({ type: 'materio:auth:success', handoffCode, token }, '*');
+        window.close();
+        return;
+      } catch {}
+    }
+
     // Redirect to destination
     if (callback) {
       try {

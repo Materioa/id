@@ -11,6 +11,7 @@
   import Modal from '$lib/components/Modal.svelte';
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
   import Dropdown from '$lib/components/Dropdown.svelte';
+  import BudLogo from '@materio/ui/components/BudLogo.svelte';
 
   function getCookie(name: string): string | null {
     if (typeof document === 'undefined') return null;
@@ -48,7 +49,7 @@
   type Field = { name: string; label: string; type: string; required?: boolean; options?: any[]; placeholder?: string; hint?: string; minLength?: number; maxLength?: number; accept?: string };
   type Step = { id: string; type: string; title: string; subtitle?: string; content?: string[]; description?: string };
   type Doc = {
-    id: string; kind: 'popup' | 'interview'; title: string; description: string; icon: string;
+    id: string; kind: 'popup' | 'interview'; type?: string | null; title: string; description: string; icon: string;
     context: string; published?: boolean; fields: Field[]; steps: Step[];
     confirmations: { name: string; label: string; required?: boolean }[];
     submitButton: { text: string; icon: string };
@@ -79,7 +80,24 @@
   let submissions = $state<any[]>([]);
   let bugs = $state<any[]>([]);
   let templates = $state<Doc[]>([]);
-  let activity = $state<{ enabled: boolean; activities: Rule[]; settings: any }>({ enabled: true, activities: [], settings: {} });
+  const DEFAULT_EMAIL_UPDATE_NUDGE = {
+    enabled: true,
+    title: 'Terms Updated',
+    message: 'Our terms just changed and you need to update your materio id email',
+    inputPlaceholder: 'Enter your personal email',
+    confirmButtonText: 'Confirm',
+    laterButtonText: 'Later',
+    remindLaterDays: 3
+  };
+  let activity = $state<{ enabled: boolean; activities: Rule[]; settings: any; emailUpdateNudge: typeof DEFAULT_EMAIL_UPDATE_NUDGE }>({
+    enabled: true,
+    activities: [],
+    settings: {},
+    emailUpdateNudge: { ...DEFAULT_EMAIL_UPDATE_NUDGE }
+  });
+  let isSavingNudge = $state(false);
+  let showNudgeEditor = $state(false);
+  let nudgeEditorTab = $state<'basics' | 'preview'>('basics');
 
   let activeTab = $state<'popups' | 'interviews' | 'responses'>('popups');
   let search = $state('');
@@ -189,7 +207,12 @@
       submissions = data.submissions || [];
       bugs = data.bugs || [];
       templates = (data.templates || []).map((t: any) => ({ ...t, kind: normKind(t) }));
-      if (data.activity) activity = { enabled: data.activity.enabled !== false, activities: data.activity.activities || [], settings: data.activity.settings || {} };
+      if (data.activity) activity = {
+        enabled: data.activity.enabled !== false,
+        activities: data.activity.activities || [],
+        settings: data.activity.settings || {},
+        emailUpdateNudge: { ...DEFAULT_EMAIL_UPDATE_NUDGE, ...(data.activity.emailUpdateNudge || {}) }
+      };
       const savedSec = getCookie('admin_forms_section');
       const savedExists = savedSec && (
         docs.some((d) => d.id === savedSec) ||
@@ -370,7 +393,7 @@
   async function save() {
     if (!editing) return;
     if (!editing.id.trim() || !editing.title.trim()) { addToast('Add a title and an ID first', 'error'); return; }
-    if (!editing.fields.length) { addToast('Add at least one question', 'error'); return; }
+    if (!editing.fields.length && editing.type !== 'login-injector' && editing.id !== 'materio-id-login') { addToast('Add at least one question', 'error'); return; }
     isSaving = true;
     try {
       await makeAdminRequest('forms', 'POST', editing);
@@ -382,7 +405,7 @@
         const i = activity.activities.findIndex((r) => r.id === editingRule!.id);
         if (i >= 0) activity.activities[i] = editingRule;
         else activity.activities.push(editingRule);
-        await makeAdminRequest('forms', 'POST', { scope: 'activity', enabled: activity.enabled, activities: activity.activities, settings: activity.settings });
+        await makeAdminRequest('forms', 'POST', { scope: 'activity', enabled: activity.enabled, activities: activity.activities, settings: activity.settings, emailUpdateNudge: activity.emailUpdateNudge });
       }
       addToast(isNew ? 'Created' : 'Saved', 'success');
       closeEditor(); await load();
@@ -952,6 +975,30 @@
     return [['basics', 'Basics'], ['questions', 'Questions'], ['conversation', 'Conversation'], ['guardrails', 'Guardrails'], ['magic', 'Magic & Beacons'], ['preview', 'Preview']];
   }
 
+  async function saveEmailUpdateNudge(closeAfter = true) {
+    isSavingNudge = true;
+    try {
+      await makeAdminRequest('forms', 'POST', {
+        scope: 'activity',
+        enabled: activity.enabled,
+        activities: activity.activities,
+        settings: activity.settings,
+        emailUpdateNudge: activity.emailUpdateNudge
+      });
+      addToast('Email update nudge saved', 'success');
+      if (closeAfter) showNudgeEditor = false;
+    } catch (e: any) {
+      addToast(e.message || 'Unable to save nudge settings', 'error');
+    } finally {
+      isSavingNudge = false;
+    }
+  }
+
+  async function toggleNudgeEnabled() {
+    activity.emailUpdateNudge.enabled = !activity.emailUpdateNudge.enabled;
+    await saveEmailUpdateNudge(false);
+  }
+
   function defaultRule(formId: string): Rule {
     return { id: `auto-${formId}`, enabled: false, formId, trigger: { type: 'pageLoad', delay: 3000, conditions: { minVisits: 1, minDaysSinceFirstVisit: 0, pages: [], excludePages: [], userType: 'any' } }, frequency: 'once', customFrequencyHours: null, showOn: 'all', startDate: null, endDate: null, priority: 10 };
   }
@@ -1120,9 +1167,9 @@
       <div class="w-44"><Dropdown options={[{ value: 'all', label: 'All statuses' }, { value: 'live', label: 'Live' }, { value: 'draft', label: 'Drafts' }]} bind:value={statusFilter} /></div>
     </div>
 
-    {#if visibleDocs.length === 0}
+    {#if visibleDocs.length === 0 && activeTab !== 'popups'}
       <div class="py-16 text-center border border-dashed border-border rounded-2xl space-y-3">
-        <p class="text-muted-foreground text-sm">{#if docs.length}Nothing matches. Try clearing the search.{:else if activeTab === 'popups'}No pop-ups yet. Start from one of the main-site templates.{:else}No interviews yet. Start from a template or a blank chat.{/if}</p>
+        <p class="text-muted-foreground text-sm">{#if docs.length}Nothing matches. Try clearing the search.{:else}No interviews yet. Start from a template or a blank chat.{/if}</p>
         {#if !docs.length}<button class="px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm" onclick={openCreate}>Browse templates</button>{/if}
       </div>
     {:else}
@@ -1154,10 +1201,102 @@
             </div>
           </article>
         {/each}
+        {#if activeTab === 'popups' && (!search.trim() || 'email update intent nudge terms'.includes(search.trim().toLowerCase())) && (statusFilter === 'all' || (statusFilter === 'live' && activity.emailUpdateNudge.enabled) || (statusFilter === 'draft' && !activity.emailUpdateNudge.enabled))}
+          <article class="rounded-2xl border border-border/60 bg-background overflow-hidden flex flex-col">
+            <div class="p-5 flex flex-col gap-2 grow">
+              <div class="flex items-center gap-2">
+                <span class={activity.emailUpdateNudge.enabled ? 'live' : 'draft'}>{activity.emailUpdateNudge.enabled ? 'Live' : 'Draft'}</span>
+                <span class="badge">Intent card</span>
+              </div>
+              <h3 class="font-semibold leading-snug">{activity.emailUpdateNudge.title || 'Terms Updated'}</h3>
+              <p class="text-xs text-muted-foreground line-clamp-2">{activity.emailUpdateNudge.message}</p>
+              <p class="text-[11px] text-muted-foreground">Buttons: {activity.emailUpdateNudge.confirmButtonText || 'Confirm'} · {activity.emailUpdateNudge.laterButtonText || 'Later'}</p>
+              <p class="text-[11px] {activity.emailUpdateNudge.enabled ? 'text-emerald-700' : 'text-muted-foreground'}">{activity.emailUpdateNudge.enabled ? 'Shows automatically on Materio' : 'Opens via Materio ID intent'}</p>
+            </div>
+            <div class="flex items-center gap-1 px-4 py-3 border-t border-border/50">
+              <button class="iconbtn" title="Edit" onclick={() => { nudgeEditorTab = 'basics'; showNudgeEditor = true; }}><HugeiconsIcon icon={Edit01Icon} size={15} /></button>
+              <button class="iconbtn" title="Preview" onclick={() => { nudgeEditorTab = 'preview'; showNudgeEditor = true; }}><HugeiconsIcon icon={ViewIcon} size={15} /></button>
+              <button class="iconbtn" title={activity.emailUpdateNudge.enabled ? 'Turn off auto-show' : 'Turn on auto-show'} onclick={toggleNudgeEnabled}><HugeiconsIcon icon={CheckmarkCircle01Icon} size={15} /></button>
+            </div>
+          </article>
+        {/if}
       </div>
     {/if}
   {/if}
 </div>
+
+<Modal bind:isOpen={showNudgeEditor} title="Edit — Email Update Intent Nudge" onClose={() => showNudgeEditor = false} maxWidthClass="sm:max-w-2xl">
+  <div class="tabs mb-4">
+    <button type="button" class:on={nudgeEditorTab === 'basics'} onclick={() => nudgeEditorTab = 'basics'}>Basics</button>
+    <button type="button" class:on={nudgeEditorTab === 'preview'} onclick={() => nudgeEditorTab = 'preview'}>Preview</button>
+  </div>
+
+  {#if nudgeEditorTab === 'basics'}
+    <div class="space-y-4">
+      <div class="rounded-xl border border-border/60 bg-muted/20 p-4 text-sm flex items-center gap-3">
+        <input type="checkbox" bind:checked={activity.emailUpdateNudge.enabled} class="size-4" />
+        <div>
+          <b>Show automatically on Materio</b>
+          <p class="text-xs text-muted-foreground m-0">When on, signed-in users who haven't updated their email via this card yet see it automatically. Once updated, the card locks and won't show again. When off, it only opens via the <code>update-email</code> intent.</p>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <label class="fld">Card title
+          <input type="text" bind:value={activity.emailUpdateNudge.title} placeholder="Terms Updated" />
+        </label>
+        <label class="fld">Email input placeholder
+          <input type="text" bind:value={activity.emailUpdateNudge.inputPlaceholder} placeholder="Enter your personal email" />
+        </label>
+        <label class="fld sm:col-span-2">Message
+          <textarea rows="3" bind:value={activity.emailUpdateNudge.message} placeholder="Our terms just changed and you need to update your materio id email"></textarea>
+        </label>
+        <label class="fld">Confirm button text
+          <input type="text" bind:value={activity.emailUpdateNudge.confirmButtonText} placeholder="Confirm" />
+        </label>
+        <label class="fld">Later button text
+          <input type="text" bind:value={activity.emailUpdateNudge.laterButtonText} placeholder="Later" />
+        </label>
+        <label class="fld">Remind again after (days)
+          <input type="number" min="1" max="365" bind:value={activity.emailUpdateNudge.remindLaterDays} />
+        </label>
+      </div>
+    </div>
+  {:else}
+    <div class="relative min-h-[260px] rounded-2xl border border-border/60 bg-muted/30 p-4 flex items-end justify-end overflow-hidden">
+      <aside class="w-full max-w-[360px] grid grid-cols-[52px_1fr] gap-3 items-center p-3.5 rounded-[18px] border border-border/70 bg-background shadow-[0_8px_24px_-4px_rgba(0,0,0,0.12)] text-left">
+        <div class="flex items-center justify-center">
+          <BudLogo class="w-11 h-11 text-foreground" />
+        </div>
+        <div class="grid gap-1 min-w-0">
+          <h4 class="m-0 font-serif text-[15px] font-semibold leading-tight text-foreground">{activity.emailUpdateNudge.title || 'Terms Updated'}</h4>
+          <p class="m-0 text-[13px] leading-snug text-muted-foreground">{activity.emailUpdateNudge.message || 'Our terms just changed and you need to update your materio id email'}</p>
+          <input
+            type="email"
+            disabled
+            placeholder={activity.emailUpdateNudge.inputPlaceholder || 'Enter your personal email'}
+            class="w-full mt-1.5 px-2.5 py-1.5 rounded-[10px] border border-border bg-muted/30 text-[12.5px] text-foreground placeholder:text-muted-foreground cursor-default"
+          />
+          <div class="flex items-center gap-2 flex-wrap mt-1">
+            <span class="px-3 py-1 rounded-[10px] bg-[#ff6600] text-white text-[12px] font-semibold leading-snug">
+              {activity.emailUpdateNudge.confirmButtonText || 'Confirm'}
+            </span>
+            <span class="px-3 py-1 rounded-[10px] border border-border text-foreground text-[12px] font-semibold leading-snug">
+              {activity.emailUpdateNudge.laterButtonText || 'Later'}
+            </span>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <p class="text-xs text-muted-foreground mt-2">Preview of how the bottom-right nudge card appears on Materio.</p>
+  {/if}
+
+  <div class="flex items-center justify-end gap-2 mt-6 pt-4 border-t border-border/50">
+    <button type="button" class="px-4 py-2 rounded-xl border border-border text-xs font-medium" onclick={() => showNudgeEditor = false}>Cancel</button>
+    <button type="button" class="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-medium disabled:opacity-60" disabled={isSavingNudge} onclick={() => saveEmailUpdateNudge(true)}>
+      {isSavingNudge ? 'Saving...' : 'Save changes'}
+    </button>
+  </div>
+</Modal>
 
 <Modal bind:isOpen={showEditor} title={pickStep === 'pick' ? 'What do you want to make?' : isNew ? 'New entry' : `Edit — ${editing?.title || ''}`} onClose={closeEditor} maxWidthClass="sm:max-w-4xl lg:max-w-5xl">
   {#if pickStep === 'pick'}

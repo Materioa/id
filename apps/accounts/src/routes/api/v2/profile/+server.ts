@@ -83,27 +83,34 @@ export async function GET({ request }: RequestEvent) {
 
     await cleanupExpiredProfilePictures(user.id, user.profile_picture);
 
-    // Check for active ban in abuse_moderation_rules
+    // Check for active ban in abuse_moderation_rules & email lock in email_locks
     let isBanned = false;
     let banReason = '';
+    let emailLocked = false;
     try {
       const db = await getDb();
-      const banRule = await db.collection('abuse_moderation_rules').findOne({
-        action: 'ban',
-        active: { $ne: false },
-        $or: [
-          { user_id: user.id },
-          { username: user.username },
-          { email: user.email }
-        ]
-      });
+      const [banRule, emailLock] = await Promise.all([
+        db.collection('abuse_moderation_rules').findOne({
+          action: 'ban',
+          active: { $ne: false },
+          $or: [
+            { user_id: user.id },
+            { username: user.username },
+            { email: user.email }
+          ]
+        }),
+        db.collection('email_locks').findOne({ userId: user.id, locked: true })
+      ]);
 
       if (banRule) {
         isBanned = true;
         banReason = banRule.body || banRule.reason || 'Violation of platform terms and conditions';
       }
+      if (emailLock) {
+        emailLocked = true;
+      }
     } catch (err) {
-      console.error('Failed to check moderation rule:', err);
+      console.error('Failed to check moderation/email-lock rule:', err);
     }
 
     return json({
@@ -112,6 +119,7 @@ export async function GET({ request }: RequestEvent) {
         username: user.username,
         displayName: user.display_name,
         email: user.email,
+        emailLocked,
         profilePicture: user.profile_picture,
         recoveryKey: user.recovery_key,
         hasAdminPrivileges: user.has_admin_privileges,
@@ -153,6 +161,10 @@ export async function PUT({ request }: RequestEvent) {
       .single();
 
     if (userError || !user) return json({ error: 'User not found' }, { status: 404 });
+
+    if (body.email !== undefined && String(body.email).trim().toLowerCase() !== String(user.email || '').toLowerCase()) {
+      return json({ error: 'Email address is locked and cannot be updated from the accounts app.' }, { status: 403 });
+    }
 
     const updateData: any = {};
     let recoveryKey = null;

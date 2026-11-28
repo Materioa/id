@@ -18,6 +18,7 @@ function sanitiseForm(body: any) {
   return {
     id: String(body.id || '').trim(),
     kind,
+    type: body.type ? String(body.type).trim() : null,
     title: String(body.title || '').trim(),
     description: String(body.description || ''),
     icon: String(body.icon || 'form'),
@@ -148,7 +149,24 @@ export async function POST({ request, url }) {
     const body = await request.json() as any;
     if (body.scope === 'activity') {
       if (!Array.isArray(body.activities)) return json({ error: 'activities must be an array' }, { status: 400 });
-      await db.collection(INTERVIEWER_COLLECTIONS.activity).updateOne({}, { $set: { enabled: body.enabled !== false, activities: body.activities, settings: body.settings || {}, updatedAt: new Date().toISOString() } }, { upsert: true });
+      const updatePayload: any = {
+        enabled: body.enabled !== false,
+        activities: body.activities,
+        settings: body.settings || {},
+        updatedAt: new Date().toISOString()
+      };
+      if (body.emailUpdateNudge && typeof body.emailUpdateNudge === 'object') {
+        updatePayload.emailUpdateNudge = {
+          enabled: body.emailUpdateNudge.enabled === true,
+          title: String(body.emailUpdateNudge.title || 'Terms Updated').slice(0, 120),
+          message: String(body.emailUpdateNudge.message || 'Our terms just changed and you need to update your materio id email').slice(0, 500),
+          inputPlaceholder: String(body.emailUpdateNudge.inputPlaceholder || 'Enter your personal email').slice(0, 120),
+          confirmButtonText: String(body.emailUpdateNudge.confirmButtonText || 'Confirm').slice(0, 60),
+          laterButtonText: String(body.emailUpdateNudge.laterButtonText || 'Later').slice(0, 60),
+          remindLaterDays: Math.max(1, Math.min(365, Number(body.emailUpdateNudge.remindLaterDays) || 3))
+        };
+      }
+      await db.collection(INTERVIEWER_COLLECTIONS.activity).updateOne({}, { $set: updatePayload }, { upsert: true });
       return json({ success: true });
     }
     const doc = sanitiseForm(body);

@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestEvent } from './$types';
+import { getDb } from '$lib/server/mongo';
 import { 
   supabaseAdmin, 
   hashPassword, 
@@ -82,12 +83,20 @@ export async function GET({ request }: RequestEvent) {
 
     await cleanupExpiredProfilePictures(user.id, user.profile_picture);
 
+    let emailLocked = false;
+    try {
+      const db = await getDb();
+      const lock = await db.collection('email_locks').findOne({ userId: user.id, locked: true });
+      emailLocked = Boolean(lock);
+    } catch {}
+
     return json({
       user: {
         id: user.id,
         username: user.username,
         displayName: user.display_name,
         email: user.email,
+        emailLocked,
         profilePicture: user.profile_picture,
         recoveryKey: user.recovery_key,
         hasAdminPrivileges: user.has_admin_privileges,

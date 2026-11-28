@@ -480,9 +480,10 @@
             <div class="space-y-1.5">
               <label
                 for="email_pref"
-                class="text-sm font-medium text-muted-foreground flex items-center gap-1"
+                class="text-sm font-medium text-muted-foreground flex items-center gap-2"
               >
-                Your email address
+                <span>Your email address</span>
+                <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-muted text-muted-foreground border border-border/60">Locked</span>
               </label>
               <textarea
                 id="email_pref"
@@ -490,6 +491,7 @@
                 disabled
                 class="w-full bg-muted/20 border border-border/60 text-sm px-3.5 py-2.5 min-h-[100px] resize-y outline-none rounded-xl text-muted-foreground cursor-not-allowed"
               ></textarea>
+              <p class="text-xs text-muted-foreground">Email addresses are locked and cannot be changed from the accounts app.</p>
             </div>
 
             <div class="flex items-center justify-end gap-3 pt-4">

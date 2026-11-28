@@ -14,8 +14,6 @@ import crypto from 'node:crypto';
 
 import { setSessionCookie } from '@materio/config';
 
-const ALLOWED_DOMAINS = ['@paruluniversity.ac.in', '@getmaterio.app', '@gmail.com'];
-
 export async function GET({ params, url, request, getClientAddress, cookies }: RequestEvent) {
   const provider = params.provider.toLowerCase();
   const code = url.searchParams.get('code');
@@ -145,10 +143,9 @@ export async function GET({ params, url, request, getClientAddress, cookies }: R
       throw redirect(302, `/login?error=${encodeURIComponent('Unsupported OAuth provider')}`);
     }
 
-    // STRICT DOMAIN RESTRICTION CHECK
-    const isAllowed = ALLOWED_DOMAINS.some(domain => email.endsWith(domain));
-    if (!isAllowed) {
-      throw redirect(302, `/login?error=domain_restricted&provider=${provider}&blocked_email=${encodeURIComponent(email)}`);
+    // Basic email sanity check (all valid email domains are allowed)
+    if (!email || !email.includes('@')) {
+      throw redirect(302, `/login?error=${encodeURIComponent('Could not obtain a valid email address from provider.')}&provider=${provider}`);
     }
 
     // Check account suspension rules in MongoDB

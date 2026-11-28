@@ -167,8 +167,8 @@
     email = sanitizeField(email);
     if (email.trim()) {
       const normalized = email.trim().toLowerCase();
-      if (!normalized.endsWith('@paruluniversity.ac.in') && !normalized.endsWith('@getmaterio.app')) {
-        fieldErrors.email = 'Use your university email (@paruluniversity.ac.in)';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+        fieldErrors.email = 'Enter a valid email address';
       } else {
         fieldErrors.email = '';
       }
@@ -247,9 +247,9 @@
 
     const normalizedEmail = email.trim();
     if (!normalizedEmail) {
-      fieldErrors.email = 'University email is required';
-    } else if (!normalizedEmail.endsWith('@paruluniversity.ac.in') && !normalizedEmail.endsWith('@getmaterio.app')) {
-      fieldErrors.email = 'Use your university email address (@paruluniversity.ac.in)';
+      fieldErrors.email = 'Email is required';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      fieldErrors.email = 'Enter a valid email address';
     } else {
       fieldErrors.email = '';
     }
@@ -278,6 +278,19 @@
     isLoading = true;
     
     try {
+      // Validate username with TypeSafe AI Jev before sending OTP
+      const usernameCheckRes = await fetch('/api/v2/auth/check-username', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username })
+      });
+      const usernameCheckData = await usernameCheckRes.json().catch(() => ({})) as any;
+      if (!usernameCheckRes.ok || usernameCheckData.valid === false) {
+        fieldErrors.username = usernameCheckData.error || 'This username is not allowed. Please choose another.';
+        isLoading = false;
+        return;
+      }
+
       const res = await fetch('/api/v2/auth?action=otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -291,7 +304,7 @@
       }
 
       step = 'verification';
-      successMsg = 'Code sent to your university email!';
+      successMsg = 'Code sent to your email!';
     } catch (e: any) {
       errorMsg = e.message || 'Connection error. Check your internet.';
     } finally {
@@ -619,13 +632,13 @@
           </div>
 
           <div class="space-y-1.5">
-            <label for="email" class="text-[13px] font-semibold text-foreground/80">University Email</label>
+            <label for="email" class="text-[13px] font-semibold text-foreground/80">Email</label>
             <input 
               id="email"
               type="email" 
               bind:value={email} 
               oninput={handleEmailInput}
-              placeholder="23...001@paruluniversity.ac.in"
+              placeholder="you@example.com"
               class="w-full bg-transparent border {fieldErrors.email ? 'border-red-500 focus:border-red-500 focus:ring-1 focus:ring-red-500' : 'border-border/80 focus:border-primary focus:ring-1 focus:ring-primary'} text-foreground placeholder:text-muted-foreground px-4 py-3 outline-none transition-all rounded-md text-[15px]"
             />
             {#if fieldErrors.email}

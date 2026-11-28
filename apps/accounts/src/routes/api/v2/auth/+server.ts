@@ -590,12 +590,11 @@ async function handleOTP(req: Request, bodyData: any, url: URL) {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Signup restricted to university email
     if (type === 'signup') {
-      if (!normalizedEmail.endsWith('@paruluniversity.ac.in') && !normalizedEmail.endsWith('@getmaterio.app')) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         return json({ 
-          error: 'Restricted Signup', 
-          message: 'Only students with @paruluniversity.ac.in emails are allowed to create an account.' 
+          error: 'Invalid Email', 
+          message: 'Please enter a valid email address.' 
         }, { status: 400 });
       }
     }

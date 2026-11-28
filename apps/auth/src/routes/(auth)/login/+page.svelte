@@ -13,7 +13,10 @@
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import BudLogo from '@materio/ui/components/BudLogo.svelte';
   import { HugeiconsIcon } from '@hugeicons/svelte';
-  import { ViewIcon, ViewOffSlashIcon, ArrowLeft02Icon, ShieldAlertIcon } from '@hugeicons/core-free-icons';
+  import { ViewIcon, ViewOffSlashIcon, ArrowLeft02Icon, ShieldAlertIcon, Cancel01Icon } from '@hugeicons/core-free-icons';
+
+  let { embed = false }: { embed?: boolean } = $props();
+  let isEmbed = $derived(embed || $page.url.searchParams.get('embed') === '1' || $page.url.pathname === '/embed/login');
 
   // Step state: 'options' | 'sso_identity' | 'password' | '2fa'
   let step = $state<'options' | 'sso_identity' | 'password' | '2fa'>('options');
@@ -72,6 +75,27 @@
   let emailInputRef = $state<HTMLInputElement | null>(null);
   let passwordInputRef = $state<HTMLInputElement | null>(null);
   let otpInputRef = $state<HTMLInputElement | null>(null);
+
+  onMount(() => {
+    if (isEmbed) {
+      document.documentElement.style.background = 'transparent';
+      document.body.style.background = 'transparent';
+      const themeParam = $page.url.searchParams.get('theme');
+      if (themeParam === 'dark') document.documentElement.classList.add('dark');
+      else if (themeParam === 'light') document.documentElement.classList.remove('dark');
+
+      const onMsg = (ev: MessageEvent) => {
+        if (!ev?.data || typeof ev.data !== 'object') return;
+        if (ev.data.type === 'materio:theme') {
+          document.documentElement.classList.toggle('dark', Boolean(ev.data.dark));
+        } else if (ev.data.type === 'materio:auth:success' && window.parent !== window) {
+          window.parent.postMessage(ev.data, '*');
+        }
+      };
+      window.addEventListener('message', onMsg);
+      return () => window.removeEventListener('message', onMsg);
+    }
+  });
 
   onMount(async () => {
     const stored = localStorage.getItem('last_auth_provider');
@@ -264,6 +288,12 @@
     }
   }
 
+  function closeEmbed() {
+    if (typeof window !== 'undefined' && window.parent !== window) {
+      window.parent.postMessage({ type: 'materio:injector:close' }, '*');
+    }
+  }
+
   function handleOAuthLogin(provider: 'google' | 'github') {
     setLastUsed(provider);
     clearErrors();
@@ -273,11 +303,29 @@
     if (callback) {
       targetUrl.searchParams.set('callback', callback);
     }
+
+    if (isEmbed) {
+      const popup = window.open(
+        targetUrl.toString(),
+        'materio_oauth',
+        'width=500,height=660,menubar=no,toolbar=no,location=yes,status=no'
+      );
+      if (!popup) {
+        if (window.top) window.top.location.href = targetUrl.toString();
+        else window.location.href = targetUrl.toString();
+      }
+      return;
+    }
     
     window.location.href = targetUrl.toString();
   }
 
   function redirectToDestination(handoffCode?: string) {
+    if (isEmbed && typeof window !== 'undefined' && window.parent !== window) {
+      const token = localStorage.getItem('token') || '';
+      window.parent.postMessage({ type: 'materio:auth:success', handoffCode, token }, '*');
+      return;
+    }
     const callback = $page.url.searchParams.get('callback');
     if (callback) {
       try {
@@ -376,27 +424,39 @@
   }
 </style>
 
-<div class="auth-viewport relative min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-500 overflow-x-hidden font-sans">
+<div class="{isEmbed ? 'relative w-full flex flex-col items-center justify-center p-2 bg-transparent overflow-x-hidden font-sans' : 'auth-viewport relative min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-500 overflow-x-hidden font-sans'}">
   
-  <!-- Line Art Vector Canvas in Background -->
-  <LineArtBackground />
+  {#if !isEmbed}
+    <!-- Line Art Vector Canvas in Background -->
+    <LineArtBackground />
 
-  <!-- Top Navigation Controls -->
-  <header class="fixed top-5 left-0 right-0 px-6 flex items-center justify-between z-20 pointer-events-none">
-    <div class="pointer-events-auto select-none">
-      <a href="/" class="flex items-center gap-2 group">
-        <img src="/logo-wordmark.webp" alt="Materio" class="h-6 w-auto object-contain opacity-85 group-hover:opacity-100 transition-opacity" />
-      </a>
-    </div>
-    
-    <div class="pointer-events-auto flex items-center gap-2">
-      <ThemeToggle />
-    </div>
-  </header>
+    <!-- Top Navigation Controls -->
+    <header class="fixed top-5 left-0 right-0 px-6 flex items-center justify-between z-20 pointer-events-none">
+      <div class="pointer-events-auto select-none">
+        <a href="/" class="flex items-center gap-2 group">
+          <img src="/logo-wordmark.webp" alt="Materio" class="h-6 w-auto object-contain opacity-85 group-hover:opacity-100 transition-opacity" />
+        </a>
+      </div>
+      
+      <div class="pointer-events-auto flex items-center gap-2">
+        <ThemeToggle />
+      </div>
+    </header>
+  {/if}
 
   <!-- Centered Framed Card Container -->
-  <main class="relative z-10 w-full flex items-center justify-center my-auto pt-20 pb-6">
+  <main class="{isEmbed ? 'relative z-10 w-full flex items-center justify-center' : 'relative z-10 w-full flex items-center justify-center my-auto pt-20 pb-6'}">
     <AuthCard maxWidth="max-w-[460px]">
+      {#if isEmbed}
+        <button
+          type="button"
+          onclick={closeEmbed}
+          aria-label="Close sign in card"
+          class="absolute top-3.5 right-3.5 z-20 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={16} />
+        </button>
+      {/if}
       
       {#if isSuspended}
         <!-- Account Suspended View -->
@@ -758,6 +818,7 @@
             Don't have a Materio ID?{' '}
             <a 
               href={$page.url.searchParams.get('callback') ? `/signup?callback=${encodeURIComponent($page.url.searchParams.get('callback')!)}` : '/signup'} 
+              target={isEmbed ? '_top' : undefined}
               class="text-foreground hover:underline font-semibold"
             >
               Sign up
