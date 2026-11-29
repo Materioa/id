@@ -41,7 +41,7 @@ export async function GET({ request }: RequestEvent) {
 
     const email = String(userRes.data?.email || '').toLowerCase();
     const emailLocked = Boolean(lock);
-    const needsPersonalEmail = !emailLocked;
+    const needsPersonalEmail = !emailLocked && email.endsWith('@paruluniversity.ac.in');
 
     return json({ email, emailLocked, needsPersonalEmail }, { status: 200, headers: CORS_HEADERS });
   } catch (err: any) {
