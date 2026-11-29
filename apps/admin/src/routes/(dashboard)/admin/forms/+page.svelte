@@ -48,14 +48,16 @@
 
   type Field = { name: string; label: string; type: string; required?: boolean; options?: any[]; placeholder?: string; hint?: string; minLength?: number; maxLength?: number; accept?: string };
   type Step = { id: string; type: string; title: string; subtitle?: string; content?: string[]; description?: string };
+  type NudgeConfig = { image?: string; primaryLabel?: string; primaryAction?: 'link' | 'tab' | 'form' | 'intent' | 'dismiss'; primaryTarget?: string; dismissLabel?: string; hint?: string };
   type Doc = {
-    id: string; kind: 'popup' | 'interview'; type?: string | null; title: string; description: string; icon: string;
+    id: string; kind: 'popup' | 'interview' | 'nudge'; type?: string | null; title: string; description: string; icon: string;
     context: string; published?: boolean; fields: Field[]; steps: Step[];
     confirmations: { name: string; label: string; required?: boolean }[];
     submitButton: { text: string; icon: string };
     fileUpload?: any; requiresAuth?: boolean; legacy?: string | null;
     interview: { openingQuestion: string; introTitle?: string; introBody?: string; privacyNote?: string; tone?: string; showReview?: boolean; systemPrompt: string; skipAllowed: boolean; asyncSubmit: boolean; completeMessage: string };
     triggers: { examTypes: string[]; autoShow: boolean };
+    nudge?: NudgeConfig;
     magicJs?: string; magicEnabled?: boolean; trackingId?: string; trackViews?: boolean;
     updatedAt?: string;
   };
@@ -99,7 +101,7 @@
   let showNudgeEditor = $state(false);
   let nudgeEditorTab = $state<'basics' | 'preview'>('basics');
 
-  let activeTab = $state<'popups' | 'interviews' | 'responses'>('popups');
+  let activeTab = $state<'popups' | 'nudges' | 'interviews' | 'responses'>('popups');
   let search = $state('');
   let statusFilter = $state<'all' | 'live' | 'draft'>('all');
   let isLoading = $state(true);
@@ -195,7 +197,11 @@
   const contexts = ['general', 'viva', 'practical', 'recruiting', 'curation'];
   const fieldTypes = ['text', 'textarea', 'email', 'select', 'rating', 'file'];
 
-  function normKind(t: any): 'popup' | 'interview' { return t?.kind === 'interview' ? 'interview' : 'popup'; }
+  function normKind(t: any): 'popup' | 'interview' | 'nudge' {
+    if (t?.kind === 'interview') return 'interview';
+    if (t?.kind === 'nudge') return 'nudge';
+    return 'popup';
+  }
 
   async function load() {
     isLoading = true;
@@ -255,7 +261,7 @@
     }
   });
 
-  let wantKind = $derived(activeTab === 'interviews' ? 'interview' : 'popup');
+  let wantKind = $derived(activeTab === 'interviews' ? 'interview' : activeTab === 'nudges' ? 'nudge' : 'popup');
   let visibleDocs = $derived.by(() => docs.filter((d) => {
     if (d.kind !== wantKind) return false;
     if (statusFilter === 'live' && d.published !== true) return false;
@@ -330,20 +336,21 @@
   let popupTemplates = $derived(templates.filter((t) => t.kind === 'popup'));
   let interviewTemplates = $derived(templates.filter((t) => t.kind === 'interview'));
 
-  function blankDoc(kind: 'popup' | 'interview'): Doc {
+  function blankDoc(kind: 'popup' | 'interview' | 'nudge'): Doc {
     return {
       id: `${kind}-${Date.now()}`, kind,
-      title: kind === 'popup' ? 'New pop-up' : 'New chat interview',
+      title: kind === 'popup' ? 'New pop-up' : kind === 'nudge' ? 'New nudge card' : 'New chat interview',
       description: '', icon: '', context: 'general', published: false,
-      fields: [{ name: 'response', label: 'Response', type: 'textarea', required: true }],
+      fields: kind === 'nudge' ? [] : [{ name: 'response', label: 'Response', type: 'textarea', required: true }],
       steps: kind === 'popup' ? [{ id: 'cover', type: 'cover', title: 'Welcome', subtitle: 'A couple of quick questions' }] : [],
       confirmations: [],
-      submitButton: { text: kind === 'popup' ? 'Submit' : 'Send', icon: '' },
+      submitButton: { text: kind === 'popup' ? 'Submit' : kind === 'nudge' ? 'Open' : 'Send', icon: '' },
       fileUpload: { enabled: false },
       requiresAuth: false,
       legacy: null,
       interview: { openingQuestion: '', introTitle: '', introBody: '', privacyNote: '', tone: '', showReview: true, systemPrompt: '', skipAllowed: true, asyncSubmit: true, completeMessage: 'Thanks — your response has been recorded.' },
       triggers: { examTypes: [], autoShow: false },
+      nudge: kind === 'nudge' ? { image: '/assets/img/greet.webp', primaryLabel: 'Open', primaryAction: 'link', primaryTarget: '', dismissLabel: 'Dismiss', hint: '' } : undefined,
       magicJs: '', magicEnabled: false, trackingId: '', trackViews: true
     };
   }
@@ -363,28 +370,31 @@
     try {
       const base = blankDoc(t.kind);
       editing = { ...base, ...plain(t), id: t.id, published: false };
-      editingRule = editing.kind === 'popup' ? defaultRule(editing.id) : null;
+      editingRule = (editing.kind === 'popup' || editing.kind === 'nudge') ? defaultRule(editing.id) : null;
       isNew = true; pickStep = 'edit'; editorTab = 'basics';
     } catch { /* toasted in plain() */ }
   }
-  function chooseBlank(kind: 'popup' | 'interview') {
+  function chooseBlank(kind: 'popup' | 'interview' | 'nudge') {
     editing = blankDoc(kind);
-    editingRule = kind === 'popup' ? defaultRule(editing.id) : null;
+    editingRule = (kind === 'popup' || kind === 'nudge') ? defaultRule(editing.id) : null;
     isNew = true; pickStep = 'edit'; editorTab = 'basics';
   }
   function editDoc(d: Doc) {
     try {
-      editing = plain({ steps: [], confirmations: [], submitButton: { text: 'Submit', icon: '' }, fileUpload: { enabled: false }, requiresAuth: false, legacy: null, interview: { openingQuestion: '', introTitle: '', introBody: '', privacyNote: '', tone: '', showReview: true, systemPrompt: '', skipAllowed: true, asyncSubmit: true, completeMessage: '' }, triggers: { examTypes: [], autoShow: false }, magicJs: '', magicEnabled: false, trackingId: '', trackViews: true, ...plain(d) });
+      editing = plain({ steps: [], confirmations: [], submitButton: { text: 'Submit', icon: '' }, fileUpload: { enabled: false }, requiresAuth: false, legacy: null, interview: { openingQuestion: '', introTitle: '', introBody: '', privacyNote: '', tone: '', showReview: true, systemPrompt: '', skipAllowed: true, asyncSubmit: true, completeMessage: '' }, triggers: { examTypes: [], autoShow: false }, nudge: d.kind === 'nudge' ? { image: '/assets/img/greet.webp', primaryLabel: 'Open', primaryAction: 'link', primaryTarget: '', dismissLabel: 'Dismiss', hint: '' } : undefined, magicJs: '', magicEnabled: false, trackingId: '', trackViews: true, ...plain(d) });
       // Backfill for docs saved before these keys existed
       if (typeof editing.magicJs !== 'string') editing.magicJs = '';
       if (typeof editing.trackingId !== 'string') editing.trackingId = '';
       if (editing.trackViews === undefined) editing.trackViews = true;
+      if (editing.kind === 'nudge') {
+        editing.nudge = { image: '/assets/img/greet.webp', primaryLabel: 'Open', primaryAction: 'link', primaryTarget: '', dismissLabel: 'Dismiss', hint: '', ...(editing.nudge || {}) };
+      }
       editing.interview.introTitle ??= '';
       editing.interview.introBody ??= '';
       editing.interview.privacyNote ??= '';
       editing.interview.tone ??= '';
       if (editing.interview.showReview === undefined) editing.interview.showReview = true;
-      editingRule = editing.kind === 'popup' ? plain(autoRule(editing.id) || defaultRule(editing.id)) : null;
+      editingRule = (editing.kind === 'popup' || editing.kind === 'nudge') ? plain(autoRule(editing.id) || defaultRule(editing.id)) : null;
       isNew = false; pickStep = 'edit'; editorTab = 'basics'; showEditor = true;
     } catch { /* toasted in plain() */ }
   }
@@ -393,13 +403,13 @@
   async function save() {
     if (!editing) return;
     if (!editing.id.trim() || !editing.title.trim()) { addToast('Add a title and an ID first', 'error'); return; }
-    if (!editing.fields.length && editing.type !== 'login-injector' && editing.id !== 'materio-id-login') { addToast('Add at least one question', 'error'); return; }
+    if (editing.kind !== 'nudge' && !editing.fields.length && editing.type !== 'login-injector' && editing.id !== 'materio-id-login') { addToast('Add at least one question', 'error'); return; }
     isSaving = true;
     try {
       await makeAdminRequest('forms', 'POST', editing);
-      if (editing.kind === 'popup' && editingRule) {
+      if ((editing.kind === 'popup' || editing.kind === 'nudge') && editingRule) {
         editingRule.formId = editing.id;
-        // One rule per pop-up: drop any other rule pointing at the same form
+        // One rule per pop-up/nudge: drop any other rule pointing at the same form
         // so two schedules can never fight over (and double-fire) it.
         activity.activities = activity.activities.filter((r) => r.formId !== editing.id || r.id === editingRule!.id);
         const i = activity.activities.findIndex((r) => r.id === editingRule!.id);
@@ -972,6 +982,7 @@
 
   function editorTabs(kind: string): [string, string][] {
     if (kind === 'popup') return [['basics', 'Basics'], ['questions', 'Questions'], ['pages', 'Welcome pages'], ['auto', 'Auto-show'], ['magic', 'Magic & Beacons'], ['preview', 'Preview']];
+    if (kind === 'nudge') return [['basics', 'Basics'], ['nudge', 'Nudge card'], ['auto', 'When to show']];
     return [['basics', 'Basics'], ['questions', 'Questions'], ['conversation', 'Conversation'], ['guardrails', 'Guardrails'], ['magic', 'Magic & Beacons'], ['preview', 'Preview']];
   }
 
@@ -1019,6 +1030,7 @@
 
   <div class="flex items-center gap-2 p-1 bg-muted/40 rounded-xl w-fit max-w-full overflow-x-auto">
     <button onclick={() => activeTab = 'popups'} class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap {activeTab === 'popups' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}">Pop-up wizards</button>
+    <button onclick={() => activeTab = 'nudges'} class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap {activeTab === 'nudges' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}">Nudge cards</button>
     <button onclick={() => activeTab = 'interviews'} class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap {activeTab === 'interviews' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}">Chat interviews</button>
     <button onclick={() => activeTab = 'responses'} class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 {activeTab === 'responses' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}">Answers{#if totalNew}<span class="newdot">{totalNew} new</span>{/if}</button>
   </div>
@@ -1167,7 +1179,7 @@
       <div class="w-44"><Dropdown options={[{ value: 'all', label: 'All statuses' }, { value: 'live', label: 'Live' }, { value: 'draft', label: 'Drafts' }]} bind:value={statusFilter} /></div>
     </div>
 
-    {#if visibleDocs.length === 0 && activeTab !== 'popups'}
+    {#if visibleDocs.length === 0 && activeTab !== 'popups' && activeTab !== 'nudges'}
       <div class="py-16 text-center border border-dashed border-border rounded-2xl space-y-3">
         <p class="text-muted-foreground text-sm">{#if docs.length}Nothing matches. Try clearing the search.{:else}No interviews yet. Start from a template or a blank chat.{/if}</p>
         {#if !docs.length}<button class="px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm" onclick={openCreate}>Browse templates</button>{/if}
@@ -1201,7 +1213,7 @@
             </div>
           </article>
         {/each}
-        {#if activeTab === 'popups' && (!search.trim() || 'email update intent nudge terms'.includes(search.trim().toLowerCase())) && (statusFilter === 'all' || (statusFilter === 'live' && activity.emailUpdateNudge.enabled) || (statusFilter === 'draft' && !activity.emailUpdateNudge.enabled))}
+        {#if (activeTab === 'popups' || activeTab === 'nudges') && (!search.trim() || 'email update intent nudge terms'.includes(search.trim().toLowerCase())) && (statusFilter === 'all' || (statusFilter === 'live' && activity.emailUpdateNudge.enabled) || (statusFilter === 'draft' && !activity.emailUpdateNudge.enabled))}
           <article class="rounded-2xl border border-border/60 bg-background overflow-hidden flex flex-col">
             <div class="p-5 flex flex-col gap-2 grow">
               <div class="flex items-center gap-2">
@@ -1300,7 +1312,11 @@
 
 <Modal bind:isOpen={showEditor} title={pickStep === 'pick' ? 'What do you want to make?' : isNew ? 'New entry' : `Edit — ${editing?.title || ''}`} onClose={closeEditor} maxWidthClass="sm:max-w-4xl lg:max-w-5xl">
   {#if pickStep === 'pick'}
-    <p class="text-sm text-muted-foreground mb-4">A pop-up appears over the site, styled like the promos. A chat interview is a full page that talks the visitor through the questions.</p>
+    <p class="text-sm text-muted-foreground mb-4">A pop-up appears over the site, styled like the promos. A nudge card slides into the bottom-right corner with links and actions. A chat interview is a full page that talks the visitor through the questions.</p>
+    <h4 class="group-h">Nudge card</h4>
+    <div class="grid sm:grid-cols-2 gap-3 mb-6">
+      <button class="tmpl" onclick={() => chooseBlank('nudge')}><b>Start blank</b><span>A compact bottom-right nudge card with markdown links and CTA buttons</span></button>
+    </div>
     <h4 class="group-h">Pop-up wizard</h4>
     <div class="grid sm:grid-cols-2 gap-3 mb-6">
       <button class="tmpl" onclick={() => chooseBlank('popup')}><b>Start blank</b><span>A clean pop-up with one welcome page</span></button>
@@ -1326,7 +1342,7 @@
       <div class="grid sm:grid-cols-2 gap-4">
         <label class="fld">Title<input bind:value={editing.title} /></label>
         <label class="fld">ID <span class="hint">Lowercase, no spaces. Buttons and links use this to open it.</span><input bind:value={editing.id} /></label>
-        <label class="fld">Shows as<div><Dropdown options={[{ value: 'popup', label: 'Pop-up wizard' }, { value: 'interview', label: 'Chat interview' }]} bind:value={editing.kind} /></div></label>
+        <label class="fld">Shows as<div><Dropdown options={[{ value: 'popup', label: 'Pop-up wizard' }, { value: 'nudge', label: 'Nudge card' }, { value: 'interview', label: 'Chat interview' }]} bind:value={editing.kind} /></div></label>
         <label class="fld">Topic<div><Dropdown options={contexts.map((c) => ({ value: c, label: c }))} bind:value={editing.context} /></div></label>
         <label class="fld">Button text (pop-up)<input bind:value={editing.submitButton.text} placeholder="Submit" /></label>
         <label class="fld check"><input type="checkbox" bind:checked={editing.published} /> Live on the site</label>
@@ -1474,6 +1490,66 @@
         <p class="text-xs text-muted-foreground -mt-2">
           Visitors get a last screen listing everything captured, editable, before it is written to the database.
         </p>
+      </div>
+    {:else if editorTab === 'nudge'}
+      {@const nc = editing.nudge || (editing.nudge = { image: '/assets/img/greet.webp', primaryLabel: 'Open', primaryAction: 'link', primaryTarget: '', dismissLabel: 'Dismiss', hint: '' })}
+      <div class="space-y-4">
+        <p class="text-xs text-muted-foreground">
+          The nudge body uses <b>Short description</b> (supports minimal markdown like <code>[Terms](https://...)</code>, <code>**bold**</code>, <code>*italic*</code>, and safe inline HTML links). You can trigger this card on-demand via <code>window.__materioTriggerNudge('{editing.id}')</code> or schedule it under <b>When to show</b>.
+        </p>
+        <div class="grid sm:grid-cols-2 gap-4">
+          <label class="fld">Illustration image URL
+            <input bind:value={nc.image} placeholder="/assets/img/greet.webp" />
+          </label>
+          <label class="fld">Primary button label
+            <input bind:value={nc.primaryLabel} placeholder="Open" />
+          </label>
+          <label class="fld">Primary button action
+            <div>
+              <Dropdown
+                options={[
+                  { value: 'link', label: 'Open link (URL)' },
+                  { value: 'tab', label: 'Switch app tab' },
+                  { value: 'form', label: 'Open pop-up / form ID' },
+                  { value: 'intent', label: 'Trigger intent (e.g. update-email)' },
+                  { value: 'dismiss', label: 'Dismiss only (no primary CTA)' }
+                ]}
+                bind:value={nc.primaryAction}
+              />
+            </div>
+          </label>
+          {#if nc.primaryAction !== 'dismiss'}
+            <label class="fld">
+              {nc.primaryAction === 'link' ? 'Destination URL' : nc.primaryAction === 'tab' ? 'Tab ID (e.g. downloads, settings)' : nc.primaryAction === 'form' ? 'Form / Pop-up ID' : 'Intent name'}
+              <input bind:value={nc.primaryTarget} placeholder={nc.primaryAction === 'link' ? 'https://getmaterio.app/...' : nc.primaryAction === 'tab' ? 'downloads' : ''} />
+            </label>
+          {/if}
+          <label class="fld">Secondary / dismiss button label
+            <input bind:value={nc.dismissLabel} placeholder="Dismiss" />
+          </label>
+          <label class="fld">Subtle hint below buttons <span class="hint">Optional</span>
+            <input bind:value={nc.hint} placeholder="e.g. Takes less than 30 seconds" />
+          </label>
+        </div>
+        <div class="rounded-2xl border border-border/60 bg-muted/20 p-4">
+          <div class="text-[11px] font-medium text-muted-foreground mb-2">Card Preview</div>
+          <div class="max-w-sm rounded-2xl border border-border bg-background p-3.5 shadow-sm grid grid-cols-[52px_1fr] gap-3 items-center">
+            <img src={nc.image || '/assets/img/greet.webp'} alt="" class="w-12 h-12 object-contain mx-auto" />
+            <div class="space-y-1.5">
+              <div class="text-sm font-semibold">{editing.title || 'Nudge Title'}</div>
+              <div class="text-xs text-muted-foreground whitespace-pre-line">{editing.description || 'Your nudge message with [links](https://getmaterio.app) appears here.'}</div>
+              <div class="flex gap-2 pt-1">
+                {#if nc.primaryAction !== 'dismiss'}
+                  <span class="px-3 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-semibold">{nc.primaryLabel || 'Open'}</span>
+                {/if}
+                <span class="px-3 py-1 rounded-lg border border-border text-xs font-semibold">{nc.dismissLabel || 'Dismiss'}</span>
+              </div>
+              {#if nc.hint}
+                <div class="text-[11px] text-muted-foreground">{nc.hint}</div>
+              {/if}
+            </div>
+          </div>
+        </div>
       </div>
     {:else if editorTab === 'auto'}
       {#if editingRule}

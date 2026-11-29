@@ -36,8 +36,14 @@ export function isPopupKind(kind) {
   return POPUP_KINDS.includes(kind || 'popup');
 }
 
+export function isNudgeKind(kind) {
+  return kind === 'nudge';
+}
+
 export function normaliseKind(kind) {
-  return kind === 'interview' ? 'interview' : 'popup';
+  if (kind === 'interview') return 'interview';
+  if (kind === 'nudge') return 'nudge';
+  return 'popup';
 }
 
 export function blankInterview(extra = {}) {

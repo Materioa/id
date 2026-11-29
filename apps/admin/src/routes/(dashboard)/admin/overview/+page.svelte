@@ -53,8 +53,9 @@
   // Active period
   let selectedPeriod = $state('all');
   let isUpdating = $state(false);
-  let hoursSubtitle = $state('All-time peak: 18:00 UTC (11:30 PM IST) with 2,274 sessions');
+  let hoursSubtitle = $state('Loading hourly traffic...');
   let cachedAt = $state<string | null>(null);
+  let availableMonths = $state<{ key: string; label: string }[]>([]);
 
   // Materio Serene Brand Palette
   const brandPrimary = '#c05a1e';     // Rust / Terracotta CTA
@@ -72,111 +73,27 @@
   const coral = brandCoral;
   const muted = brandMuted;
 
+  const EMPTY_PERIOD = {
+    sessions: '—',
+    hours: '—',
+    avg: '—',
+    returnU: '—',
+    downloads: '—',
+    apps: '—',
+    cTraffic: { labels: [], data: [], colors: [] },
+    cSubjects: { labels: [], data: [] },
+    cSources: { labels: [], data: [] },
+    cHours: new Array(24).fill(0),
+    cClicks: { labels: [], data: [] },
+    cScreen: { labels: [], data: [] },
+    cHardware: { labels: [], data: [] },
+    cApp: { labels: [], windows: [], android: [] },
+    cOs: { labels: [], data: [] },
+    cDownloads: {}
+  };
+
   const PERIOD_DATA: Record<string, any> = {
-    all: {
-      sessions: '20,239',
-      hours: '19,540h',
-      avg: '58 min',
-      returnU: '3,142',
-      downloads: '1,770',
-      apps: '134',
-      cTraffic: {
-        labels: ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
-        data: [9596, 1051, 264, 1068, 5168, 824, 2269],
-        colors: [amber, blue, blue, blue, amber, blue, blue]
-      },
-      cSubjects: {
-        labels: ['Quant & Reasoning', 'Mobile App Dev', 'Network Security', 'MEAN Stack', 'Machine Learning', 'Cyber Security', 'Data Science', 'Compiler Design'],
-        data: [3369, 2123, 2004, 1980, 1667, 1613, 1103, 722]
-      },
-      cSources: {
-        labels: ['Direct', 'Old domain', 'Google', 'WhatsApp', 'Other'],
-        data: [10216, 7327, 979, 260, 258]
-      },
-      cHours: [181, 354, 718, 1064, 1455, 1185, 1035, 1011, 836, 802, 747, 708, 766, 721, 691, 784, 917, 847, 2274, 953, 462, 222, 171, 158],
-      cClicks: {
-        labels: ['Start reading', 'Share', 'Download', 'MCP banner', 'Home tab', 'Contribute', 'Bug report'],
-        data: [60588, 2030, 1770, 944, 920, 550, 403]
-      }
-    },
-    apr: {
-      sessions: '9,429',
-      hours: '10,265h',
-      avg: '79 min',
-      returnU: '1,803',
-      downloads: '1,049',
-      apps: '0',
-      cTraffic: {
-        labels: ['11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29'],
-        data: [48, 285, 414, 604, 538, 457, 355, 382, 582, 690, 926, 816, 740, 677, 445, 622, 626, 133, 90],
-        colors: [blue, blue, blue, blue, blue, blue, blue, blue, blue, blue, amber, blue, blue, blue, blue, amber, amber, blue, blue]
-      },
-      cSubjects: {
-        labels: ['Quant & Reasoning', 'Mobile App Dev', 'MEAN Stack', 'Machine Learning', 'Compiler Design', 'Cyber Security'],
-        data: [3167, 2114, 1971, 1560, 716, 128]
-      },
-      cSources: {
-        labels: ['Direct', 'Old domain', 'WhatsApp', 'Google', 'Other'],
-        data: [4416, 3685, 464, 349, 516]
-      },
-      cHours: [110, 192, 351, 499, 630, 521, 528, 502, 445, 370, 340, 367, 339, 288, 317, 345, 462, 430, 1382, 610, 295, 155, 78, 76],
-      cClicks: {
-        labels: ['Start reading', 'Share', 'Download', 'Home tab', 'MCP banner', 'Contribute', 'Bug report'],
-        data: [39857, 1289, 1049, 658, 587, 296, 81]
-      }
-    },
-    aug: {
-      sessions: '5,168',
-      hours: '5,201h',
-      avg: '60 min',
-      returnU: '892',
-      downloads: '507',
-      apps: '0',
-      cTraffic: {
-        labels: ['1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','25','26','27','28','29','30','31'],
-        data: [42, 35, 68, 71, 88, 92, 110, 140, 185, 210, 260, 295, 340, 310, 280, 240, 220, 195, 180, 165, 150, 140, 130, 120, 115, 105, 95, 88, 80, 72, 65],
-        colors: [42, 35, 68, 71, 88, 92, 110, 140, 185, 210, 260, 295, 340, 310, 280, 240, 220, 195, 180, 165, 150, 140, 130, 120, 115, 105, 95, 88, 80, 72, 65].map(v => v >= 250 ? amber : blue)
-      },
-      cSubjects: {
-        labels: ['Network Security', 'Cyber Security', 'Data Science', 'Machine Learning', 'Quant & Reasoning'],
-        data: [1850, 1420, 950, 680, 301]
-      },
-      cSources: {
-        labels: ['Direct', 'Google', 'WhatsApp', 'Other'],
-        data: [3850, 680, 390, 248]
-      },
-      cHours: [36, 96, 184, 317, 425, 350, 277, 228, 210, 203, 247, 170, 212, 212, 210, 260, 245, 238, 585, 219, 108, 43, 65, 28],
-      cClicks: {
-        labels: ['Start reading', 'Download', 'Share', 'MCP banner', 'Bug report', 'Contribute', 'Home tab'],
-        data: [14732, 507, 479, 218, 150, 100, 77]
-      }
-    },
-    oct: {
-      sessions: '2,269',
-      hours: '1,912h',
-      avg: '51 min',
-      returnU: '407',
-      downloads: '22',
-      apps: '93',
-      cTraffic: {
-        labels: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
-        data: [60, 186, 114, 188, 190, 187, 84, 38, 22],
-        colors: [60, 186, 114, 188, 190, 187, 84, 38, 22].map(v => v >= 180 ? amber : blue)
-      },
-      cSubjects: {
-        labels: ['Dynamic Prog & DAA', 'Cloud Computing', 'Database Systems', 'Operating Systems', 'Web Tech'],
-        data: [380, 245, 190, 112, 55]
-      },
-      cSources: {
-        labels: ['Direct', 'Google', 'WhatsApp', 'Other'],
-        data: [820, 140, 65, 44]
-      },
-      cHours: [13, 23, 44, 75, 118, 90, 61, 44, 34, 48, 42, 40, 55, 41, 47, 46, 35, 50, 96, 49, 20, 6, 10, 4],
-      cClicks: {
-        labels: ['Promo remind', 'Home tab', 'Settings', 'Share', 'Notifications', 'Leaderboard', 'Start reading'],
-        data: [352, 98, 79, 68, 32, 25, 21]
-      }
-    }
+    all: { ...EMPTY_PERIOD }
   };
 
   // Metrics display variables
@@ -312,7 +229,7 @@
       const ist12 = (istHourInt % 12 || 12).toString().padStart(2, '0');
       const utcStr = peakIdx.toString().padStart(2, '0') + ':00 UTC';
       const istStr = `${ist12}:${istMin} ${istAmPm} IST`;
-      const periodName = key === 'all' ? 'All-time' : key === 'apr' ? 'April' : key === 'aug' ? 'August' : 'October';
+      const periodName = key === 'all' ? 'All-time' : (availableMonths.find((m) => m.key === key)?.label || key);
       hoursSubtitle = `${periodName} peak: ${utcStr} (${istStr}) with ${maxVal.toLocaleString()} sessions`;
     }
 
@@ -390,10 +307,19 @@
       const res: any = await makeAdminRequest(endpoint, 'GET');
       cachedAt = res.cached_at ? formatLastUpdated(res.cached_at) : null;
 
+      if (Array.isArray(res.data?.available_months)) {
+        availableMonths = res.data.available_months;
+      } else if (res.data?.periods) {
+        availableMonths = Object.keys(res.data.periods)
+          .filter((k) => k !== 'all')
+          .sort()
+          .map((k) => ({ key: k, label: k }));
+      }
+
       if (res.data?.periods) {
         for (const [k, pData] of Object.entries(res.data.periods)) {
           if (pData) {
-            PERIOD_DATA[k] = { ...PERIOD_DATA[k], ...(pData as any) };
+            PERIOD_DATA[k] = { ...EMPTY_PERIOD, ...(pData as any) };
           }
         }
       } else if (res.data?.summary) {
@@ -420,14 +346,14 @@
   let gaRange = $state<'today' | '7d' | '30d' | '90d' | 'custom'>('30d');
   let gaCustomStart = $state(new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0]);
   let gaCustomEnd = $state(new Date().toISOString().split('T')[0]);
-  let trendList = $derived<any[]>(gaData?.realtime_trend || Array.from({ length: 30 }, (_, i) => ({ minute: 30 - i, users: 30 + (i % 8) * 2 })));
+  let trendList = $derived<any[]>(gaData?.realtime_trend || []);
   let maxTrendUsers = $derived(Math.max(...trendList.map((t: any) => t.users), 1));
 
-  let gaTotalUsers = $state('19,175');
-  let gaActiveUsers = $state('2,968');
-  let gaViews = $state('248,310');
-  let gaAvgTime = $state('59 min');
-  let gaRealtime = $state('38');
+  let gaTotalUsers = $state('—');
+  let gaActiveUsers = $state('—');
+  let gaViews = $state('—');
+  let gaAvgTime = $state('—');
+  let gaRealtime = $state('—');
   let gaEngagementRate = $state('79.2%');
 
   async function loadGoogleAnalytics(forceRefresh = false) {
@@ -1094,27 +1020,15 @@
       >
         All-Time
       </button>
-      <button 
-        type="button"
-        onclick={() => setPeriod('apr')}
-        class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 {selectedPeriod === 'apr' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        April 2026
-      </button>
-      <button 
-        type="button"
-        onclick={() => setPeriod('aug')}
-        class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 {selectedPeriod === 'aug' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        August 2026
-      </button>
-      <button 
-        type="button"
-        onclick={() => setPeriod('oct')}
-        class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 {selectedPeriod === 'oct' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        October 2026
-      </button>
+      {#each availableMonths as m (m.key)}
+        <button 
+          type="button"
+          onclick={() => setPeriod(m.key)}
+          class="px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 {selectedPeriod === m.key ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
+        >
+          {m.label}
+        </button>
+      {/each}
     </div>
 
     <!-- Metrics Grid: 6 Simple Flat Cards -->

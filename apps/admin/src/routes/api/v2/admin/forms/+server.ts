@@ -49,6 +49,14 @@ function sanitiseForm(body: any) {
       examTypes: Array.isArray(body?.triggers?.examTypes) ? body.triggers.examTypes : [],
       autoShow: body?.triggers?.autoShow === true
     },
+    nudge: kind === 'nudge' || (body.nudge && typeof body.nudge === 'object') ? {
+      image: String(body?.nudge?.image || '/assets/img/greet.webp').trim().slice(0, 300),
+      primaryLabel: String(body?.nudge?.primaryLabel || body?.submitButton?.text || 'Open').trim().slice(0, 80),
+      primaryAction: ['link', 'tab', 'form', 'intent', 'dismiss'].includes(body?.nudge?.primaryAction) ? body.nudge.primaryAction : 'link',
+      primaryTarget: String(body?.nudge?.primaryTarget || '').trim().slice(0, 500),
+      dismissLabel: String(body?.nudge?.dismissLabel || 'Dismiss').trim().slice(0, 80),
+      hint: String(body?.nudge?.hint || '').trim().slice(0, 300)
+    } : undefined,
     // Magic actions (admin-authored JS run on open/submit) + per-modal view tracking
     magicJs: typeof body.magicJs === 'string' ? body.magicJs.slice(0, 20000) : (typeof body.magic?.js === 'string' ? body.magic.js.slice(0, 20000) : ''),
     magicEnabled: body.magicEnabled ?? body.magic?.enabled ?? (typeof (body.magicJs ?? body.magic?.js) === 'string' && String(body.magicJs ?? body.magic?.js).trim() ? true : false),

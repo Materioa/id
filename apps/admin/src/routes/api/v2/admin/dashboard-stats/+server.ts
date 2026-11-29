@@ -73,51 +73,41 @@ Return ONLY a valid JSON array of objects with fields:
     }
   }
 
-  // Robust heuristic dynamic cards fallback based on real stats
+  // Heuristic dynamic cards fallback computed strictly from real statsSummary
   const topApp = statsSummary.top_app_versions?.[0];
-  const topVerName = topApp?.version || 'v2.1.192';
-  const totalAppSess = (statsSummary.top_app_versions || []).reduce((acc: number, v: any) => acc + (v.total || 0), 0) || 1;
-  const topVerPct = Math.round(((topApp?.total || 23) / totalAppSess) * 100);
-  const topHardwareList = (statsSummary.top_hardware || []).map((h: any) => h.model || h).slice(0, 3).join(', ') || 'Windows PC, Android devices';
+  const topVerName = topApp?.version || 'N/A';
+  const totalAppSess = (statsSummary.top_app_versions || []).reduce((acc: number, v: any) => acc + (v.total || 0), 0);
+  const topVerPct = totalAppSess > 0 ? Math.round(((topApp?.total || 0) / totalAppSess) * 100) : 0;
+  const topHardwareList = (statsSummary.top_hardware || []).map((h: any) => h.model || h).slice(0, 3).join(', ') || 'No hardware data';
+  const topSubject = statsSummary.top_subjects?.[0];
 
-  return [
+  const cards: any[] = [
     {
       id: 'card_app_v2_adoption',
       title: 'App versions',
       category: 'Product',
       severity: 'success',
-      headline: `${topVerName} leads native rollout with ${topVerPct}% share`,
-      details: `Active app sessions registered across Windows x64 and mobile devices (${topHardwareList}).`,
-      enabled: true
-    },
-    {
-      id: 'card_exam_midnight_peak',
-      title: 'Peak Study Grind',
-      category: 'Behavior',
-      severity: 'info',
-      headline: '11:30 PM IST represents highest daily traffic peak',
-      details: 'UTC 18:00 accounts for 12% of total session volume, heavily concentrated before semester exams.',
-      enabled: true
-    },
-    {
-      id: 'card_quant_dominance',
-      title: 'Subject Demand',
-      category: 'Growth',
-      severity: 'info',
-      headline: 'Quant & Reasoning leads engagement at 3,369 hours',
-      details: 'Mobile App Dev and Network Security follow closely with over 2,000 reading hours each.',
-      enabled: true
-    },
-    {
-      id: 'card_security_flags',
-      title: 'Abuse Detection',
-      category: 'Security',
-      severity: 'warning',
-      headline: '26 multi-tab sessions and burst PDF scrapers identified',
-      details: 'Single sessions logged up to 94 hours in 1 day and 67 PDFs downloaded in under 20 minutes.',
+      headline: totalAppSess > 0 ? `${topVerName} leads native rollout with ${topVerPct}% share` : 'No native app sessions recorded yet',
+      details: totalAppSess > 0
+        ? `${totalAppSess.toLocaleString()} native app sessions across ${statsSummary.unique_devices || 0} unique devices (${topHardwareList}).`
+        : 'Native app telemetry will appear once desktop or mobile clients log sessions.',
       enabled: true
     }
   ];
+
+  if (topSubject) {
+    cards.push({
+      id: 'card_subject_demand',
+      title: 'Subject Demand',
+      category: 'Growth',
+      severity: 'info',
+      headline: `${topSubject.name} leads engagement at ${Number(topSubject.hours || 0).toLocaleString()} hours`,
+      details: `Based on ${statsSummary.total_sessions?.toLocaleString?.() || statsSummary.total_sessions} total sessions (${statsSummary.total_reading_hours} reading time).`,
+      enabled: true
+    });
+  }
+
+  return cards;
 }
 
 export async function GET({ request, url }) {
@@ -130,12 +120,13 @@ export async function GET({ request, url }) {
     const db = await getDb();
     const cacheColl = db.collection('admin_dashboard_cache');
 
-    // Return cached dashboard data unless refresh was explicitly requested or cache is older than 10 minutes
+    // Return cached dashboard data unless refresh was explicitly requested, schema changed, or cache is older than 10 minutes
     const CACHE_TTL_MS = 10 * 60 * 1000;
+    const CACHE_SCHEMA_VERSION = 2;
     if (!isRefresh) {
       const cached = await cacheColl.findOne({ _id: 'overview_analytics' as any });
       const cacheAge = cached?.cached_at ? (Date.now() - new Date(cached.cached_at).getTime()) : Infinity;
-      if (cached && cached.data && cacheAge < CACHE_TTL_MS) {
+      if (cached && cached.data && cached.schema_version === CACHE_SCHEMA_VERSION && cacheAge < CACHE_TTL_MS) {
         return json({
           is_cached: true,
           cached_at: cached.cached_at,
@@ -168,7 +159,24 @@ export async function GET({ request, url }) {
       page++;
     }
 
-    function processRecordsSet(records: any[], isSingleMonth = false) {
+    const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    function formatMonthShort(ym: string): string {
+      const [y, m] = ym.split('-');
+      const idx = parseInt(m, 10) - 1;
+      const name = MONTH_SHORT[idx] || m;
+      return y ? `${name} '${y.slice(2)}` : name;
+    }
+
+    function formatMonthLong(ym: string): string {
+      const [y, m] = ym.split('-');
+      const idx = parseInt(m, 10) - 1;
+      const name = MONTH_LONG[idx] || m;
+      return y ? `${name} ${y}` : name;
+    }
+
+    function processRecordsSet(records: any[], isSingleMonth = false, monthKey = '') {
       const totalSessions = records.length;
       let totalReadingSec = 0;
       const readingTimesSec: number[] = [];
@@ -211,15 +219,16 @@ export async function GET({ request, url }) {
         if (!userActiveDays[uid]) userActiveDays[uid] = new Set();
         userActiveDays[uid].add(rDate);
 
-        // Daily traffic bucket
+        // Daily / Monthly traffic bucket
         if (rDate) {
           if (isSingleMonth) {
             const dayNum = parseInt(rDate.split('-')[2] || '1', 10).toString();
             dailyCounts[dayNum] = (dailyCounts[dayNum] || 0) + 1;
           } else {
-            const m = rDate.slice(5, 7);
-            const mLabel = m === '04' ? 'Apr' : m === '05' ? 'May' : m === '06' ? 'Jun' : m === '07' ? 'Jul' : m === '08' ? 'Aug' : m === '09' ? 'Sep' : m === '10' ? 'Oct' : m;
-            dailyCounts[mLabel] = (dailyCounts[mLabel] || 0) + 1;
+            const ym = rDate.slice(0, 7);
+            if (/^\d{4}-\d{2}$/.test(ym)) {
+              dailyCounts[ym] = (dailyCounts[ym] || 0) + 1;
+            }
           }
         }
 
@@ -327,12 +336,12 @@ export async function GET({ request, url }) {
           }
         }
 
-        // App Telemetry (support camelCase appVersion, snake_case app_version, and wrapper URLs)
+        // App Telemetry — only count genuine native app sessions (never plain browser sessions)
         const rawAppVer = deviceMeta.appVersion || deviceMeta.app_version || usermeta.appVersion || usermeta.app_version || state.appVersion;
-        const isTauriUrl = url.includes('tauri.localhost') || (url.includes('localhost') && !url.includes('5173') && !url.includes('3000'));
-        const isAppPlatform = deviceMeta.platform === 'windows' || deviceMeta.platform === 'android' || deviceMeta.platform === 'ios' || deviceMeta.platform === 'macos';
-        const hasAppModel = Boolean(deviceMeta.model && deviceMeta.model !== 'Browser');
-        const isApp = Boolean(rawAppVer || isTauriUrl || isAppPlatform || hasAppModel || session.referrer?.includes('android-app'));
+        const isNativeUrl = url.includes('tauri.localhost') || url.startsWith('tauri://') || url.startsWith('capacitor://') || url.includes('asset.localhost');
+        const isAndroidAppRef = String(session.referrer || '').includes('android-app');
+        const isExplicitAppFlag = deviceMeta.isApp === true || deviceMeta.native === true || usermeta.isApp === true;
+        const isApp = Boolean(rawAppVer || isNativeUrl || isAndroidAppRef || isExplicitAppFlag);
 
         if (isApp) {
           installedAppSessions++;
@@ -346,7 +355,7 @@ export async function GET({ request, url }) {
             const match = ua.match(/2\.1\.\d+/);
             if (match) {
               verStr = `v${match[0]}`;
-            } else if (isTauriUrl || deviceMeta.platform === 'windows' || ua.includes('windows')) {
+            } else if (isNativeUrl || deviceMeta.platform === 'windows' || ua.includes('windows')) {
               verStr = 'v2.1 (Desktop)';
             } else if (deviceMeta.platform === 'android' || ua.includes('android')) {
               verStr = 'v2.1 (Android)';
@@ -427,13 +436,21 @@ export async function GET({ request, url }) {
       let trafficLabels: string[] = [];
       let trafficData: number[] = [];
       if (isSingleMonth) {
-        const sortedDays = Object.keys(dailyCounts).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
-        trafficLabels = sortedDays.length > 0 ? sortedDays : ['1', '5', '10', '15', '20', '25', '30'];
-        trafficData = trafficLabels.map(d => dailyCounts[d] || 0);
+        let daysInMonth = 31;
+        if (/^\d{4}-\d{2}$/.test(monthKey)) {
+          const [yStr, mStr] = monthKey.split('-');
+          daysInMonth = new Date(parseInt(yStr, 10), parseInt(mStr, 10), 0).getDate();
+        } else {
+          const maxDay = Math.max(...Object.keys(dailyCounts).map((k) => parseInt(k, 10) || 1), 28);
+          daysInMonth = maxDay;
+        }
+        const dayKeys = Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
+        trafficLabels = dayKeys;
+        trafficData = dayKeys.map((d) => dailyCounts[d] || 0);
       } else {
-        const monthOrder = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
-        trafficLabels = monthOrder;
-        trafficData = monthOrder.map(m => dailyCounts[m] || 0);
+        const sortedMonths = Object.keys(dailyCounts).sort();
+        trafficLabels = sortedMonths.map((ym) => formatMonthShort(ym));
+        trafficData = sortedMonths.map((ym) => dailyCounts[ym] || 0);
       }
 
       const amberColor = '#d4a000';
@@ -445,7 +462,6 @@ export async function GET({ request, url }) {
         'File / PDF Downloads': fileDownloads,
         'Offline Downloads Tab': offlineDownloads,
         'Installed App Sessions': installedAppSessions,
-        'Version Info Inquiries': Math.max(0, Math.round(installedAppSessions * 0.8)),
         'Unique App Devices': uniqueAppDevices.size
       };
 
@@ -474,8 +490,8 @@ export async function GET({ request, url }) {
           colors: trafficColors
         },
         cSubjects: {
-          labels: sortedSubjects.length > 0 ? sortedSubjects.map(s => s.name) : ['Quant & Reasoning', 'Mobile App Dev', 'Network Security', 'MEAN Stack'],
-          data: sortedSubjects.length > 0 ? sortedSubjects.map(s => s.hours) : [0, 0, 0, 0]
+          labels: sortedSubjects.map(s => s.name),
+          data: sortedSubjects.map(s => s.hours)
         },
         cSources: {
           labels: Object.keys(trafficSources),
@@ -483,21 +499,21 @@ export async function GET({ request, url }) {
         },
         cHours: hourlyCounts,
         cClicks: {
-          labels: sortedClicks.length > 0 ? sortedClicks.map(c => c.action) : ['Download', 'Share', 'Start reading'],
-          data: sortedClicks.length > 0 ? sortedClicks.map(c => c.count) : [0, 0, 0]
+          labels: sortedClicks.map(c => c.action),
+          data: sortedClicks.map(c => c.count)
         },
         cScreen: {
-          labels: sortedScreens.length > 0 ? sortedScreens.map(s => s.res) : ['1536x864', '1280x800', '393x873'],
-          data: sortedScreens.length > 0 ? sortedScreens.map(s => s.count) : [0, 0, 0]
+          labels: sortedScreens.map(s => s.res),
+          data: sortedScreens.map(s => s.count)
         },
         cHardware: {
-          labels: sortedHardware.length > 0 ? sortedHardware.map(h => h.model) : ['Windows PC (x64)', 'Android Device'],
-          data: sortedHardware.length > 0 ? sortedHardware.map(h => h.count) : [0, 0]
+          labels: sortedHardware.map(h => h.model),
+          data: sortedHardware.map(h => h.count)
         },
         cApp: {
-          labels: sortedAppVersions.length > 0 ? sortedAppVersions.map(v => v.version) : ['v2.1'],
-          windows: sortedAppVersions.length > 0 ? sortedAppVersions.map(v => v.windows) : [0],
-          android: sortedAppVersions.length > 0 ? sortedAppVersions.map(v => v.android) : [0]
+          labels: sortedAppVersions.map(v => v.version),
+          windows: sortedAppVersions.map(v => v.windows),
+          android: sortedAppVersions.map(v => v.android)
         },
         cOs: {
           labels: Object.keys(osCounts),
@@ -508,45 +524,55 @@ export async function GET({ request, url }) {
       };
     }
 
-    // Split records by actual periods
-    const aprRecords = allRecords.filter(r => String(r.date || '').includes('-04-'));
-    const augRecords = allRecords.filter(r => String(r.date || '').includes('-08-'));
-    const octRecords = allRecords.filter(r => String(r.date || '').includes('-10-'));
+    // Dynamically group records by YYYY-MM so every month (including Nov and future months) gets a tab
+    const recordsByMonth: Record<string, any[]> = {};
+    for (const r of allRecords) {
+      const ym = String(r.date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        if (!recordsByMonth[ym]) recordsByMonth[ym] = [];
+        recordsByMonth[ym].push(r);
+      }
+    }
+    const sortedMonthKeys = Object.keys(recordsByMonth).sort();
 
-    const periodsData = {
-      all: processRecordsSet(allRecords, false),
-      apr: aprRecords.length > 0 ? processRecordsSet(aprRecords, true) : null,
-      aug: augRecords.length > 0 ? processRecordsSet(augRecords, true) : null,
-      oct: octRecords.length > 0 ? processRecordsSet(octRecords, true) : null
+    const periodsData: Record<string, any> = {
+      all: processRecordsSet(allRecords, false)
     };
+    const hourlyByMonth: Record<string, number[]> = {
+      all: periodsData.all.cHours
+    };
+    const availableMonths: { key: string; label: string }[] = [];
+
+    for (const ym of sortedMonthKeys) {
+      const mData = processRecordsSet(recordsByMonth[ym], true, ym);
+      periodsData[ym] = mData;
+      hourlyByMonth[ym] = mData.cHours;
+      availableMonths.push({ key: ym, label: formatMonthLong(ym) });
+    }
 
     const mainPeriod = periodsData.all;
 
     const dashboardData = {
       summary: mainPeriod.summary,
+      available_months: availableMonths,
       periods: periodsData,
       daily_traffic: mainPeriod.cTraffic,
-      subjects: mainPeriod.cSubjects.labels.map((name, i) => ({ name, hours: mainPeriod.cSubjects.data[i] })),
-      traffic_sources: Object.fromEntries(mainPeriod.cSources.labels.map((l, i) => [l, mainPeriod.cSources.data[i]])),
+      subjects: mainPeriod.cSubjects.labels.map((name: string, i: number) => ({ name, hours: mainPeriod.cSubjects.data[i] })),
+      traffic_sources: Object.fromEntries(mainPeriod.cSources.labels.map((l: string, i: number) => [l, mainPeriod.cSources.data[i]])),
       hourly_traffic: mainPeriod.cHours,
-      hourly_by_month: {
-        all: periodsData.all.cHours,
-        apr: periodsData.apr ? periodsData.apr.cHours : periodsData.all.cHours,
-        aug: periodsData.aug ? periodsData.aug.cHours : periodsData.all.cHours,
-        oct: periodsData.oct ? periodsData.oct.cHours : periodsData.all.cHours
-      },
-      screen_viewports: mainPeriod.cScreen.labels.map((res, i) => ({ res, count: mainPeriod.cScreen.data[i] })),
-      click_events: mainPeriod.cClicks.labels.map((action, i) => ({ action, count: mainPeriod.cClicks.data[i] })),
+      hourly_by_month: hourlyByMonth,
+      screen_viewports: mainPeriod.cScreen.labels.map((res: string, i: number) => ({ res, count: mainPeriod.cScreen.data[i] })),
+      click_events: mainPeriod.cClicks.labels.map((action: string, i: number) => ({ action, count: mainPeriod.cClicks.data[i] })),
       app_telemetry: {
         downloads: mainPeriod.downloads,
-        versions: mainPeriod.cApp.labels.map((version, i) => ({
+        versions: mainPeriod.cApp.labels.map((version: string, i: number) => ({
           version,
           total: mainPeriod.cApp.windows[i] + mainPeriod.cApp.android[i],
           windows: mainPeriod.cApp.windows[i],
           android: mainPeriod.cApp.android[i]
         })),
-        hardware: mainPeriod.cHardware.labels.map((model, i) => ({ model, count: mainPeriod.cHardware.data[i] })),
-        operating_systems: Object.fromEntries(mainPeriod.cOs.labels.map((l, i) => [l, mainPeriod.cOs.data[i]]))
+        hardware: mainPeriod.cHardware.labels.map((model: string, i: number) => ({ model, count: mainPeriod.cHardware.data[i] })),
+        operating_systems: Object.fromEntries(mainPeriod.cOs.labels.map((l: string, i: number) => [l, mainPeriod.cOs.data[i]]))
       }
     };
 
@@ -558,7 +584,7 @@ export async function GET({ request, url }) {
       return_users: mainPeriod.summary.return_users,
       app_downloads: mainPeriod.summary.app_downloads,
       file_downloads: mainPeriod.summary.app_downloads,
-      unique_devices: mainPeriod.cDownloads?.['Unique App Devices'] || 5,
+      unique_devices: mainPeriod.cDownloads?.['Unique App Devices'] || 0,
       top_app_versions: dashboardData.app_telemetry.versions.slice(0, 3),
       top_hardware: dashboardData.app_telemetry.hardware.slice(0, 3),
       top_subjects: dashboardData.subjects.slice(0, 3)
@@ -570,6 +596,7 @@ export async function GET({ request, url }) {
       { _id: 'overview_analytics' as any },
       {
         $set: {
+          schema_version: CACHE_SCHEMA_VERSION,
           cached_at: now,
           data: dashboardData,
           dynamic_cards: dynamicCards
